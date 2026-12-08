@@ -1,4 +1,5 @@
 ﻿using AppuntaMed.Application.Exceptions;
+using AppuntaMed.Application.Idempotency;
 using AppuntaMed.Application.Interfaces.DataStore;
 using AppuntaMed.Application.Interfaces.Repositories;
 using AppuntaMed.Application.Interfaces.Security;
@@ -6,6 +7,7 @@ using AppuntaMed.Application.Outbox;
 using AppuntaMed.Application.UseCases.Appointments.Commands.CreateAppointment;
 using AppuntaMed.Domain.Entities;
 using AppuntaMed.Domain.Exceptions;
+using AppuntaMed.Domain.ValueObjects;
 using AppuntaMed.Tests.Utilities;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -17,18 +19,21 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
 		private readonly IAppointmentRepository _repository = Substitute.For<IAppointmentRepository>();
 		private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
 		private readonly IOutboxRepository _outbox = Substitute.For<IOutboxRepository>();
+		private readonly IIdempotencyRepository _idempotency = Substitute.For<IIdempotencyRepository>();
 		private readonly IPatientRepository _patients = Substitute.For<IPatientRepository>();
 		private readonly IDoctorRepository _doctors = Substitute.For<IDoctorRepository>();
 		private readonly IConsultingRoomRepository _rooms = Substitute.For<IConsultingRoomRepository>();
 		private readonly ICurrentUserService _currentUser = Substitute.For<ICurrentUserService>();
 		private readonly FixedTimeProvider _clock = new(new DateTimeOffset(2030, 1, 15, 12, 0, 0, TimeSpan.Zero));
 
-		private CreateAppointmentHandler Handler() => 
-			new(_repository, _unitOfWork, _outbox, _patients, _doctors, _rooms, _currentUser, _clock);
+		private CreateAppointmentHandler Handler() =>
+			new(_repository, _unitOfWork, _outbox, _idempotency, _patients, _doctors, _rooms, _currentUser, _clock);
 
 		/// <summary>A patient, a doctor and a room that exist, and a valid command to book them tomorrow.</summary>
 		private (Patient Patient, Doctor Doctor, ConsultingRoom Room, CreateAppointmentCommand Command) Arrange()
 		{
+			_currentUser.UserId.Returns("user-1");
+
 			var patient = TestData.Patient();
 			var doctor = TestData.Doctor();
 			var room = new ConsultingRoom("Room A");
@@ -236,6 +241,120 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
 			await _unitOfWork.DidNotReceive().BeginExclusive(Arg.Any<IEnumerable<string>>());
 			await AssertNothingWasSaved();
 	    }
+
+		// ------------------------------------------------------------ idempotency key
+
+		private IdempotencyRecord PreviousRecord(string key, string hash, Guid appointmentId) =>
+			new("user-1", CreateAppointmentHandler.Operation, key, hash, appointmentId, _clock.GetUtcNow().UtcDateTime);
+
+		private static string FingerprintOf(Patient patient, Doctor doctor, ConsultingRoom room, CreateAppointmentCommand command) =>
+			CreateAppointmentHandler.Fingerprint(patient.Id, doctor.Id, room.Id, new TimeInterval(command.Start, command.End));
+
+		[Fact]
+		public async Task Handle_WithAKey_SavesTheKeyInTheSameCommit_AndLocksIt()
+		{
+			var (patient, doctor, room, command) = Arrange();
+			command.IdempotencyKey = "key-1";
+			Appointment? saved = null;
+			_ = _repository.Add(Arg.Do<Appointment>(a => saved = a));
+
+			await Handler().Handle(command);
+
+			await _idempotency.Received(1).Add(Arg.Is<IdempotencyRecord>(r =>
+				r.UserId == "user-1"
+				&& r.IdempotencyKey == "key-1"
+				&& r.Operation == CreateAppointmentHandler.Operation
+				&& r.ResourceId == saved!.Id
+				&& r.IsSameRequest(FingerprintOf(patient, doctor, room, command))));
+			await _unitOfWork.Received(1).BeginExclusive(Arg.Is<IEnumerable<string>>(keys =>
+				keys.Count() == 4 && keys.Any(k => k.StartsWith("idempotency:"))));
+			await _unitOfWork.Received(1).Commit();
+		}
+
+		[Fact]
+		public async Task Handle_WithoutAKey_DoesNotTouchTheIdempotencyRecords()
+		{
+			var (_, _, _, command) = Arrange();
+
+			await Handler().Handle(command);
+
+			await _idempotency.DidNotReceiveWithAnyArgs().Find(default!, default!, default!);
+			await _idempotency.DidNotReceiveWithAnyArgs().Add(default!);
+			await _unitOfWork.Received(1).BeginExclusive(Arg.Is<IEnumerable<string>>(keys => keys.Count() == 3));
+		}
+
+		[Fact]
+		public async Task Handle_TheSameKeyAndRequestAgain_ReturnsTheFirstAppointment_AndSavesNothing()
+		{
+			var (patient, doctor, room, command) = Arrange();
+			command.IdempotencyKey = "key-1";
+			var firstAppointmentId = Guid.NewGuid();
+			_idempotency.Find("user-1", CreateAppointmentHandler.Operation, "key-1").Returns(Task.FromResult<IdempotencyRecord?>(
+				PreviousRecord("key-1", FingerprintOf(patient, doctor, room, command), firstAppointmentId)));
+
+			var id = await Handler().Handle(command);
+
+			Assert.Equal(firstAppointmentId, id);
+			await AssertNothingWasSaved();
+			await _idempotency.DidNotReceiveWithAnyArgs().Add(default!);
+			await _repository.DidNotReceiveWithAnyArgs().DuplicateAppointmentTime(default, default, default);
+			await _unitOfWork.Received(1).Rollback(); // only to release the locks
+		}
+
+		[Fact]
+		public async Task Handle_TheSameKeyWithAnotherRequest_ThrowsIdempotencyKeyReused_AndSavesNothing()
+		{
+			var (_, _, _, command) = Arrange();
+			command.IdempotencyKey = "key-1";
+			_idempotency.Find("user-1", CreateAppointmentHandler.Operation, "key-1").Returns(Task.FromResult<IdempotencyRecord?>(
+				PreviousRecord("key-1", "the-hash-of-another-request", Guid.NewGuid())));
+
+			await Assert.ThrowsAsync<IdempotencyKeyReusedException>(() => Handler().Handle(command));
+
+			await AssertNothingWasSaved();
+			await _unitOfWork.Received(1).Rollback();
+		}
+
+		[Fact]
+		public async Task Handle_AClashWithAKey_DoesNotSaveTheKey_SoItCanBeRetried()
+		{
+			var (_, doctor, _, command) = Arrange();
+			command.IdempotencyKey = "key-1";
+			_repository.DuplicateAppointmentTime(doctor.Id, command.Start, command.End).Returns(Task.FromResult(true));
+
+			await Assert.ThrowsAsync<ValidationExceptions>(() => Handler().Handle(command));
+
+			await _idempotency.DidNotReceiveWithAnyArgs().Add(default!);
+		}
+
+		[Fact]
+		public async Task Handle_AKeyWithoutAnAuthenticatedUser_ThrowsForbidden()
+		{
+			var (_, _, _, command) = Arrange();
+			command.IdempotencyKey = "key-1";
+			_currentUser.UserId.Returns((string?)null);
+
+			await Assert.ThrowsAsync<ForbiddenException>(() => Handler().Handle(command));
+
+			await _unitOfWork.DidNotReceive().BeginExclusive(Arg.Any<IEnumerable<string>>());
+		}
+
+		[Fact]
+		public void Fingerprint_ChangesWithAnyPartOfTheRequest_AndIgnoresTheKindOfTheDates()
+		{
+			var (patient, doctor, room) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+			var start = new DateTime(2030, 1, 15, 14, 0, 0, DateTimeKind.Utc);
+			var interval = new TimeInterval(start, start.AddHours(1));
+
+			var same = CreateAppointmentHandler.Fingerprint(patient, doctor, room, interval);
+
+			Assert.Equal(same, CreateAppointmentHandler.Fingerprint(patient, doctor, room,
+				new TimeInterval(DateTime.SpecifyKind(start, DateTimeKind.Unspecified), start.AddHours(1))));
+			Assert.NotEqual(same, CreateAppointmentHandler.Fingerprint(Guid.NewGuid(), doctor, room, interval));
+			Assert.NotEqual(same, CreateAppointmentHandler.Fingerprint(patient, Guid.NewGuid(), room, interval));
+			Assert.NotEqual(same, CreateAppointmentHandler.Fingerprint(patient, doctor, Guid.NewGuid(), interval));
+			Assert.NotEqual(same, CreateAppointmentHandler.Fingerprint(patient, doctor, room, new TimeInterval(start, start.AddHours(2))));
+		}
 
 		[Fact]
 		public void Handle_InvalidTimeInterval_ThrowsBusinessRuleException()

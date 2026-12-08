@@ -12,6 +12,13 @@ namespace AppuntaMed.Persistence.Repositories
 			return Task.CompletedTask;
 		}
 
+		public Task<int> DeleteProcessedBefore(DateTime cutoffUtc)
+		{
+			return context.OutboxMessages
+				.Where(x => x.ProcessedAtUtc != null && x.ProcessedAtUtc < cutoffUtc)
+                .ExecuteDeleteAsync();
+		}
+
 		public async Task<IReadOnlyList<OutboxMessage>> GetDue(DateTime nowUtc, int batchSize)
 		{
 			return await context.OutboxMessages

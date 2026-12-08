@@ -1,4 +1,5 @@
-﻿using AppuntaMed.Application.Outbox;
+﻿using AppuntaMed.Application.Idempotency;
+using AppuntaMed.Application.Outbox;
 using AppuntaMed.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,5 +25,6 @@ namespace AppuntaMed.Persistence
 		public DbSet<Profession> Professions { get; set; }
 		public DbSet<Speciality> Specialities { get; set; }
 		public DbSet<OutboxMessage> OutboxMessages { get; set; }
+		public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; }
 	}
 }

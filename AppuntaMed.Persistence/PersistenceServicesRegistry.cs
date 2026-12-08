@@ -39,6 +39,8 @@ namespace AppuntaMed.Persistence
 
 			services.AddScoped<IOutboxRepository, OutboxRepository>();
 
+			services.AddScoped<IIdempotencyRepository, IdempotencyRepository>();
+
 			services.AddScoped<IUnitOfWork, UnitOfWorkEFCore>();
 			
 			return services;

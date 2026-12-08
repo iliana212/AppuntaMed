@@ -36,7 +36,7 @@ namespace AppuntaMed.API.Controllers
 
 		[HttpPost]
 		[Authorize(Policy = Permissions.AppointmentCreate)]
-		public async Task<IActionResult> Post(CreateAppointmentDTO appointmentDTO)
+		public async Task<IActionResult> Post(CreateAppointmentDTO appointmentDTO, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey)
 		{
 			var command = new CreateAppointmentCommand
 			{
@@ -44,7 +44,8 @@ namespace AppuntaMed.API.Controllers
 				PatientId = appointmentDTO.PatientId,
 				ConsultingRoomId = appointmentDTO.ConsultingRoomId,
 				Start = appointmentDTO.Start,
-				End = appointmentDTO.End
+				End = appointmentDTO.End,
+				IdempotencyKey = idempotencyKey
 			};
 
 			var id = await mediator.Send(command);

@@ -22,6 +22,7 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
 		private readonly IDoctorRepository _doctorRepo = Substitute.For<IDoctorRepository>();
 		private readonly IPatientRepository _patientRepo = Substitute.For<IPatientRepository>();
 		private readonly IOutboxRepository _outbox = Substitute.For<IOutboxRepository>();
+		private readonly IIdempotencyRepository _idempotency = Substitute.For<IIdempotencyRepository>();
 		private readonly IConsultingRoomRepository _roomRepo = Substitute.For<IConsultingRoomRepository>();
 		private readonly ICurrentUserService _currentUser = Substitute.For<ICurrentUserService>();
 
@@ -194,7 +195,7 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
         {
 			LoginAs("user-ana", "Patient");
 			RegisterPatientProfile(_ana);
-			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _outbox, _patientRepo, _doctorRepo, _roomRepo, _currentUser, TimeProvider.System);
+			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _outbox, _idempotency, _patientRepo, _doctorRepo, _roomRepo, _currentUser, TimeProvider.System);
 			var victim = TestData.Patient("user-victim");
 	
 			await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(NewCommand(victim.Id, _carlos.Id)));
@@ -216,8 +217,8 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
 			_patientRepo.GetById(_ana.Id).Returns(Task.FromResult<Patient?>(_ana));
 			_doctorRepo.GetById(_carlos.Id).Returns(Task.FromResult<Doctor?>(_carlos));
 			_roomRepo.GetById(room.Id).Returns(Task.FromResult<ConsultingRoom?>(room));
-			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _outbox, _patientRepo, _doctorRepo, _roomRepo, _currentUser, TimeProvider.System);
-			
+			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _outbox, _idempotency, _patientRepo, _doctorRepo, _roomRepo, _currentUser, TimeProvider.System);
+
 			var id = await handler.Handle(command);
 
 			await _repository.Received(1).Add(Arg.Is<Appointment>(a => a.Id == id && a.PatientId == _ana.Id && a.DoctorId == _carlos.Id));

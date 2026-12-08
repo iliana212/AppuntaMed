@@ -17,6 +17,7 @@ namespace AppuntaMed.API.Middleware
 				NotFoundException => Create(StatusCodes.Status404NotFound, "Resource not found", error.Message),
 				ForbiddenException => Create(StatusCodes.Status403Forbidden, "Forbidden", error.Message),
 				ConflictException => Create(StatusCodes.Status409Conflict, "Conflict", error.Message),
+				IdempotencyKeyReusedException => Create(StatusCodes.Status422UnprocessableEntity, "Idempotency key reused", error.Message),
 				ValidationExceptions validation => CreateValidation(validation),
 				BusinessRuleException => Create(StatusCodes.Status400BadRequest, "Business rule violation", error.Message),
 				_ => Create(StatusCodes.Status500InternalServerError, "Server failure", "An unexpected error occurred on the server")

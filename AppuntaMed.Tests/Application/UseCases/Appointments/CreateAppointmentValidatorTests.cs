@@ -18,6 +18,49 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
 
 		private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
+		private CreateAppointmentCommand WithKey(string? key)
+		{
+			var command = Command(Now.AddHours(1), Now.AddHours(2));
+			command.IdempotencyKey = key;
+			return command;
+		}
+
+		[Fact]
+		public void Validate_WithoutAKey_IsValid()
+		{
+			Assert.True(new CreateAppointmentValidator(_clock).Validate(WithKey(null)).IsValid);
+		}
+
+		[Fact]
+		public void Validate_WithAReasonableKey_IsValid()
+		{
+			Assert.True(new CreateAppointmentValidator(_clock).Validate(WithKey(Guid.NewGuid().ToString())).IsValid);
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData("   ")]
+		public void Validate_AnEmptyKey_IsInvalid(string key)
+		{
+			var result = new CreateAppointmentValidator(_clock).Validate(WithKey(key));
+
+			Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("Idempotency-Key"));
+		}
+
+		[Fact]
+		public void Validate_AKeyOfExactlyTheMaximumLength_IsValid()
+		{
+			Assert.True(new CreateAppointmentValidator(_clock).Validate(WithKey(new string('k', 100))).IsValid);
+		}
+
+		[Fact]
+		public void Validate_AKeyLongerThanTheMaximum_IsInvalid()
+		{
+			var result = new CreateAppointmentValidator(_clock).Validate(WithKey(new string('k', 101)));
+
+			Assert.Contains(result.Errors, e => e.ErrorMessage.Contains("longer than"));
+		}
+
 		[Fact]
 		public void Validate_FutureAppointment_IsValid()
 		{
