@@ -6,11 +6,12 @@ using AppuntaMed.Domain.Enums;
 
 namespace AppuntaMed.Application.UseCases.Appointments.Commands.SendReminder
 {
-	public class SendAppointmentReminderHandler(IAppointmentRepository repository, INotificationService notification) : IRequestHandler<SendAppointmentReminderCommand>
+	public class SendAppointmentReminderHandler(IAppointmentRepository repository, 
+		INotificationService notification, TimeProvider timeProvider) : IRequestHandler<SendAppointmentReminderCommand>
 	{
 		public async Task Handle(SendAppointmentReminderCommand request)
 		{
-			var tomorrow = DateTime.UtcNow.Date.AddDays(1);
+			var tomorrow = timeProvider.GetUtcNow().UtcDateTime.Date.AddDays(1);
 			var start = tomorrow;
 			var end = tomorrow.AddDays(1);
 			var filter = new AppointmentsFilterDTO

@@ -1,6 +1,7 @@
 ﻿using AppuntaMed.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace AppuntaMed.Persistence.Configurations
 {
@@ -12,10 +13,12 @@ namespace AppuntaMed.Persistence.Configurations
 			builder.HasOne(a => a.Doctor).WithMany().HasForeignKey(a => a.DoctorId).OnDelete(DeleteBehavior.Restrict);
 			builder.HasOne(a => a.ConsultingRoom).WithMany().HasForeignKey(a => a.ConsultingRoomId).OnDelete(DeleteBehavior.Restrict);
 
+			var utc = new ValueConverter<DateTime, DateTime>(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
 			builder.ComplexProperty(prop => prop.TimeInterval, action =>
 			{
-				action.Property(e => e.Start).HasColumnName("Start");
-				action.Property(e => e.End).HasColumnName("End");
+				action.Property(e => e.Start).HasColumnName("Start").HasConversion(utc);
+				action.Property(e => e.End).HasColumnName("End").HasConversion(utc);
 			});
 		}
 	}

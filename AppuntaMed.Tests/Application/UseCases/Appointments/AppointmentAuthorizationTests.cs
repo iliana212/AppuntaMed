@@ -1,8 +1,8 @@
 ﻿using AppuntaMed.Application.Exceptions;
 using AppuntaMed.Application.Interfaces.DataStore;
-using AppuntaMed.Application.Interfaces.Notifications;
 using AppuntaMed.Application.Interfaces.Repositories;
 using AppuntaMed.Application.Interfaces.Security;
+using AppuntaMed.Application.Outbox;
 using AppuntaMed.Application.UseCases.Appointments.Commands.CancelAppointment;
 using AppuntaMed.Application.UseCases.Appointments.Commands.CompleteAppointment;
 using AppuntaMed.Application.UseCases.Appointments.Commands.CreateAppointment;
@@ -11,7 +11,6 @@ using AppuntaMed.Application.UseCases.Appointments.Queries.GetAppointmentDetail;
 using AppuntaMed.Application.UseCases.Appointments.Queries.GetAppointmentsList;
 using AppuntaMed.Domain.Entities;
 using AppuntaMed.Domain.Enums;
-using AppuntaMed.Domain.ValueObjects;
 using NSubstitute;
 
 namespace AppuntaMed.Tests.Application.UseCases.Appointments
@@ -22,7 +21,8 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
 		private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
 		private readonly IDoctorRepository _doctorRepo = Substitute.For<IDoctorRepository>();
 		private readonly IPatientRepository _patientRepo = Substitute.For<IPatientRepository>();
-		private readonly INotificationService _notification = Substitute.For<INotificationService>();
+		private readonly IOutboxRepository _outbox = Substitute.For<IOutboxRepository>();
+		private readonly IConsultingRoomRepository _roomRepo = Substitute.For<IConsultingRoomRepository>();
 		private readonly ICurrentUserService _currentUser = Substitute.For<ICurrentUserService>();
 
 		private readonly Patient _ana = TestData.Patient("user-ana");
@@ -194,31 +194,34 @@ namespace AppuntaMed.Tests.Application.UseCases.Appointments
         {
 			LoginAs("user-ana", "Patient");
 			RegisterPatientProfile(_ana);
-			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _notification, _patientRepo, _currentUser);
+			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _outbox, _patientRepo, _doctorRepo, _roomRepo, _currentUser, TimeProvider.System);
 			var victim = TestData.Patient("user-victim");
 	
 			await Assert.ThrowsAsync<ForbiddenException>(() => handler.Handle(NewCommand(victim.Id, _carlos.Id)));
 	
 			await _repository.DidNotReceive().Add(Arg.Any<Appointment>());
 			await _unitOfWork.DidNotReceive().Commit();
-			await _notification.DidNotReceive().SendConfirmationAppointment(Arg.Any<ConfirmedAppointmentDTO>());
-	    }
+			await _outbox.DidNotReceive().Add(Arg.Any<OutboxMessage>());
+
+		}
 
 		[Fact]
         public async Task Create_PatientBooksForSelf_CreatesAppointment()
         {
 			LoginAs("user-ana", "Patient");
 			RegisterPatientProfile(_ana);
+			var room = new ConsultingRoom("Room A");
 			var command = NewCommand(_ana.Id, _carlos.Id);
-			var created = new Appointment(_ana.Id, _carlos.Id, command.ConsultingRoomId, new TimeInterval(command.Start, command.End));
-			created.AssignReferences(_ana, _carlos, new ConsultingRoom("Room A"));
-			_repository.Add(Arg.Any<Appointment>()).Returns(Task.FromResult(created));
-			_repository.GetById(created.Id).Returns(Task.FromResult<Appointment?>(created));
-			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _notification, _patientRepo, _currentUser);
-	
+			command.ConsultingRoomId = room.Id;
+			_patientRepo.GetById(_ana.Id).Returns(Task.FromResult<Patient?>(_ana));
+			_doctorRepo.GetById(_carlos.Id).Returns(Task.FromResult<Doctor?>(_carlos));
+			_roomRepo.GetById(room.Id).Returns(Task.FromResult<ConsultingRoom?>(room));
+			var handler = new CreateAppointmentHandler(_repository, _unitOfWork, _outbox, _patientRepo, _doctorRepo, _roomRepo, _currentUser, TimeProvider.System);
+			
 			var id = await handler.Handle(command);
-	
-			Assert.Equal(created.Id, id);
+
+			await _repository.Received(1).Add(Arg.Is<Appointment>(a => a.Id == id && a.PatientId == _ana.Id && a.DoctorId == _carlos.Id));
+			await _outbox.Received(1).Add(Arg.Any<OutboxMessage>());
 			await _unitOfWork.Received(1).Commit();
 	    }
 	}

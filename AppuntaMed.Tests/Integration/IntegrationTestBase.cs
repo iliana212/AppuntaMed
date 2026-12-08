@@ -91,7 +91,7 @@ namespace AppuntaMed.Tests.Integration
 				phoneNumber = "5551234"
 			}, Json);
 
-			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
 			var id = await PatientIdOf(user.UserId);
 			Assert.True(id.HasValue, "The patient profile was not created");
@@ -115,7 +115,7 @@ namespace AppuntaMed.Tests.Integration
 				phoneNumber = "5559876"
 			}, Json);
 
-			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
 			var id = await DoctorIdOf(user.UserId);
 			Assert.True(id.HasValue, "The doctor profile was not created");
@@ -127,17 +127,17 @@ namespace AppuntaMed.Tests.Integration
 			ClientFor(actor).PostAsJsonAsync("/api/appointments",
 				new { patientId, doctorId, consultingRoomId = roomId, start, end }, Json);
 
-		/// <summary>Books an appointment and returns its id (the API answers 200 without a body, so it is read from the database).</summary>
+		/// <summary>Books an appointment (the API answers 201 with the id in the body) and returns that id.</summary>
 		protected async Task<Guid> BookOkAsync(TestUser actor, Guid patientId, Guid doctorId, Guid roomId, (DateTime Start, DateTime End) slot)
 		{
 			var response = await BookAsync(actor, patientId, doctorId, roomId, slot.Start, slot.End);
 
-			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
-			var id = await AppointmentIdAt(doctorId, slot.Start);
-			Assert.True(id.HasValue, "The appointment was not stored");
+			var id = (await JsonOf(response)).GetProperty("id").GetGuid();
+			Assert.Equal(id, await AppointmentIdAt(doctorId, slot.Start));
 
-			return id.Value;
+			return id;
 		}
 	}
 }

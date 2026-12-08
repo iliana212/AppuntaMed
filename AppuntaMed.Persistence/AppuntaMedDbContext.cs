@@ -1,8 +1,6 @@
-﻿using AppuntaMed.Domain.Entities;
+﻿using AppuntaMed.Application.Outbox;
+using AppuntaMed.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace AppuntaMed.Persistence
 {
@@ -25,5 +23,6 @@ namespace AppuntaMed.Persistence
 		public DbSet<Appointment> Appointments { get; set; }
 		public DbSet<Profession> Professions { get; set; }
 		public DbSet<Speciality> Specialities { get; set; }
+		public DbSet<OutboxMessage> OutboxMessages { get; set; }
 	}
 }

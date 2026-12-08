@@ -27,6 +27,7 @@ builder.Services.AddExceptionHandler<ExceptionHandler>();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddHostedService<AppointmentReminderJob>();
+builder.Services.AddHostedService<OutboxProcessorJob>();
 
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();

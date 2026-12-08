@@ -1,10 +1,15 @@
 ﻿using AppuntaMed.API.Jobs;
 using AppuntaMed.Application.Interfaces.Notifications;
+using AppuntaMed.Application.Outbox;
+using AppuntaMed.Application.UseCases.Outbox.ProcessOutbox;
+using AppuntaMed.Application.Utilities.Mediator;
+using AppuntaMed.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -34,6 +39,29 @@ namespace AppuntaMed.Tests.Integration.Infrastructure
 			await base.DisposeAsync();
 			await _sqlServer.DisposeAsync();
 		}
+
+		/// <summary>
+		/// Delivers every email that is due in the outbox, like the background job would, but when the test says so
+		/// (the job is removed below so the tests do not depend on timing). Messages that failed wait for their next attempt.
+		/// </summary>
+		public async Task ProcessOutboxAsync()
+		{
+			// ProcessOutboxHandler takes a batch at a time: repeat until nothing is due.
+			for (var round = 0; round< 100; round++)
+			{
+				await using var scope = Services.CreateAsyncScope();
+				var db = scope.ServiceProvider.GetRequiredService<AppuntaMedDbContext>();
+				var now = DateTime.UtcNow;
+
+				var due = await db.OutboxMessages.CountAsync(m => 
+					m.ProcessedAtUtc == null && m.Attempts < OutboxMessage.MaxAttempts && m.NextAttemptAtUtc <= now);
+
+				if (due == 0)
+					return;
+
+				await scope.ServiceProvider.GetRequiredService<IMediator>().Send(new ProcessOutboxCommand());
+			}
+       }
 
 		public HttpClient CreateClientFor(TestUser user)
 		{
@@ -80,6 +108,13 @@ namespace AppuntaMed.Tests.Integration.Infrastructure
 
 				if (reminderJob is not null)
 					services.Remove(reminderJob);
+
+				// Same for the outbox job: the tests deliver the emails themselves (ProcessOutboxAsync), so they are deterministic.
+				var outboxJob = services.SingleOrDefault(d =>
+				d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(OutboxProcessorJob));
+
+				if (outboxJob is not null)
+					services.Remove(outboxJob);
 			});
 		}
 	}

@@ -1,20 +1,81 @@
-﻿using AppuntaMed.Application.Interfaces.DataStore;
-using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using AppuntaMed.Application.Exceptions;
+using AppuntaMed.Application.Interfaces.DataStore;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using System.Data;
 
 namespace AppuntaMed.Persistence.UnitOfWork
 {
 	public class UnitOfWorkEFCore(AppuntaMedDbContext context) : IUnitOfWork
 	{
+		private const int LockTimeoutMilliseconds = 10_000;
+
+		private IDbContextTransaction? _transaction;
+
+		public async Task BeginExclusive(IEnumerable<string> resourceKeys)
+		{
+			if (_transaction is not null)
+				throw new InvalidOperationException("A transaction is already in progress");
+
+			_transaction = await context.Database.BeginTransactionAsync();
+
+			try
+			{
+				// Always in the same (alphabetical) order: two requests that need the same resources
+				// can not end up waiting for each other (deadlock).
+				foreach (var key in resourceKeys.Distinct().Order(StringComparer.Ordinal))
+					await AcquireLock(key);
+			}
+			catch (Exception)
+			{
+				await Rollback();
+				throw;
+			}
+        }
+
 		public async Task Commit()
 		{
 			await context.SaveChangesAsync();
+
+			if (_transaction is not null)
+			{
+				await _transaction.CommitAsync();
+				await DisposeTransaction();
+			}
 		}
 
-		public Task Rollback()
+		public async Task Rollback()
 		{
-			return Task.CompletedTask;
+			if (_transaction is not null)
+			{
+				await _transaction.RollbackAsync();
+				await DisposeTransaction();
+			}
+		}
+
+		private async Task AcquireLock(string key)
+		{
+			var result = new SqlParameter("@result", SqlDbType.Int) { Direction = ParameterDirection.Output };
+			var resource = new SqlParameter("@resource", SqlDbType.NVarChar, 255) { Value = key };
+			var timeout = new SqlParameter("@timeout", SqlDbType.Int) { Value = LockTimeoutMilliseconds };
+
+			await context.Database.ExecuteSqlRawAsync(
+				"EXEC @result = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @timeout;",
+				result, resource, timeout);
+
+			// 0 and 1: granted. Negative: timeout (-1), cancelled (-2), deadlock victim (-3) or error (-999).
+			if ((int) result.Value< 0)
+				throw new ConflictException("The schedule is busy right now. Please try again.");
+		}
+
+		private async Task DisposeTransaction()
+		{
+			if (_transaction is not null)
+			{
+				await _transaction.DisposeAsync();
+				_transaction = null;
+			}
 		}
 	}
 }

@@ -20,9 +20,9 @@ namespace AppuntaMed.API.Controllers
 		public async Task<IActionResult> Post(CreateConsultingRoomDTO consultingRoomDTO)
 		{
 			var command = new CreateConsultingRoomCommand { Name = consultingRoomDTO.Name };
-			await mediator.Send(command);
+			var id = await mediator.Send(command);
 
-			return Ok();
+			return CreatedAtAction(nameof(GetById), new { id }, new { id });
 		}
 
 		[HttpGet]
@@ -35,7 +35,7 @@ namespace AppuntaMed.API.Controllers
 		}
 
 		[HttpGet("{id}")]
-		public async Task<ActionResult<ConsultingRoomDetailDTO>> Get(Guid id)
+		public async Task<ActionResult<ConsultingRoomDetailDTO>> GetById(Guid id)
 		{
 			var query = new GetConsultingRoomDetailQuery { Id = id };
 			var result = await mediator.Send(query);

@@ -2,9 +2,6 @@
 using AppuntaMed.Application.Interfaces.Repositories.Models;
 using AppuntaMed.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace AppuntaMed.Persistence.Repositories
 {
@@ -73,6 +70,22 @@ namespace AppuntaMed.Persistence.Repositories
 				&& x.TimeInterval.End <= filterDTO.End)
 				.OrderBy(x => x.TimeInterval.Start)
 				.ToListAsync();				
+		}
+
+		public async Task<bool> OverlapsForConsultingRoom(Guid consultingRoomId, DateTime start, DateTime end)
+		{
+			return await _context.Appointments.AnyAsync(x => x.ConsultingRoomId == consultingRoomId
+				&& x.Status == Domain.Enums.AppointmentStatus.Scheduled
+                && start < x.TimeInterval.End
+                && end > x.TimeInterval.Start);
+		}
+
+		public async Task<bool> OverlapsForPatient(Guid patientId, DateTime start, DateTime end)
+		{
+			return await _context.Appointments.AnyAsync(x => x.PatientId == patientId
+                && x.Status == Domain.Enums.AppointmentStatus.Scheduled
+                && start < x.TimeInterval.End
+                && end > x.TimeInterval.Start);
 		}
 	}
 }

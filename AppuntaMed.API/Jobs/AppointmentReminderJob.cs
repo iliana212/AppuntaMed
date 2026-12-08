@@ -3,7 +3,8 @@ using AppuntaMed.Application.Utilities.Mediator;
 
 namespace AppuntaMed.API.Jobs
 {
-	public class AppointmentReminderJob(IServiceScopeFactory scopeFactory, ILogger<AppointmentReminderJob> logger, IConfiguration config) : BackgroundService
+	public class AppointmentReminderJob(IServiceScopeFactory scopeFactory, ILogger<AppointmentReminderJob> logger, 
+		IConfiguration config, TimeProvider timeProvider) : BackgroundService
 	{
 		private readonly TimeZoneInfo timeZone = ReminderTimeZone.Resolve(config["Reminders:TimeZoneId"]);
 
@@ -13,7 +14,7 @@ namespace AppuntaMed.API.Jobs
 			{
 				try
                 {
-					var now = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, timeZone);
+					var now = TimeZoneInfo.ConvertTimeFromUtc(timeProvider.GetUtcNow().UtcDateTime, timeZone);
 
 					if (now.Hour == 8)
 					{

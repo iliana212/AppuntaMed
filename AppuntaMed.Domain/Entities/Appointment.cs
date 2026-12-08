@@ -20,9 +20,11 @@ namespace AppuntaMed.Domain.Entities
 		public ConsultingRoom? ConsultingRoom { get; private set; }
 
 		private Appointment() { }
-		public Appointment(Guid patient, Guid doctor, Guid consultingRoom, TimeInterval interval)
-		{			
-			if (interval.Start < DateTime.UtcNow)
+		public Appointment(Guid patient, Guid doctor, Guid consultingRoom, TimeInterval interval, TimeProvider? timeProvider = null)
+		{
+			var now = (timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+
+			if (interval.Start<now)
 				throw new BusinessRuleException("Start date cannot be behind Today");
 
 			Id = Guid.CreateVersion7();

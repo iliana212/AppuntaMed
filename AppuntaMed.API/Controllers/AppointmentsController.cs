@@ -26,7 +26,7 @@ namespace AppuntaMed.API.Controllers
 
 		[HttpGet("{id}")]
 		[Authorize(Policy = Permissions.AppointmentReadOwn)]
-		public async Task<ActionResult<AppointmentDetailDTO>> Get(Guid id)
+		public async Task<ActionResult<AppointmentDetailDTO>> GetById(Guid id)
 		{
 			var query = new GetAppointmentDetailQuery { Id = id };
 			var result = await mediator.Send(query);
@@ -47,8 +47,8 @@ namespace AppuntaMed.API.Controllers
 				End = appointmentDTO.End
 			};
 
-			await mediator.Send(command);
-			return Ok();
+			var id = await mediator.Send(command);
+			return CreatedAtAction(nameof(GetById), new { id }, new { id });
 		}
 
 		[HttpPost("{id}/complete")]

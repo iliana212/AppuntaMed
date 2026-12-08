@@ -28,6 +28,7 @@ namespace AppuntaMed.Tests.Integration
 
 			Assert.Equal(AppointmentStatus.Scheduled, await StatusOf(id));
 
+			await Factory.ProcessOutboxAsync();
 			var confirmation = Assert.Single(Factory.Notifications.Confirmations, c => c.AppoitmentDate == slot.Start);
 			Assert.Equal("ana.lopez@appuntamed.test", confirmation.Patient_Email);
 			Assert.Contains("Carlos", confirmation.Doctor);
@@ -54,6 +55,7 @@ namespace AppuntaMed.Tests.Integration
 
 			await AssertProblem(response, HttpStatusCode.Forbidden);
 			Assert.Null(await AppointmentIdAt(DemoData.DrCarlosId, slot.Start));
+			await Factory.ProcessOutboxAsync();
 			Assert.DoesNotContain(Factory.Notifications.Confirmations, c => c.AppoitmentDate == slot.Start);
 		}
 
@@ -101,7 +103,7 @@ namespace AppuntaMed.Tests.Integration
 			var response = await BookAsync(TestUser.Admin, DemoData.BetoPatientId, DemoData.DrCarlosId, DemoData.Room102Id,
 				slot.End, slot.End.AddMinutes(30));
 
-			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 		}
 
 		[Fact]
@@ -112,7 +114,7 @@ namespace AppuntaMed.Tests.Integration
 
 			var response = await BookAsync(TestUser.Admin, DemoData.BetoPatientId, DemoData.DrLauraId, DemoData.DentalOfficeAId, slot.Start, slot.End);
 
-			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 		}
 
 		[Fact]
@@ -124,7 +126,7 @@ namespace AppuntaMed.Tests.Integration
 
 			var response = await BookAsync(TestUser.Admin, DemoData.BetoPatientId, DemoData.DrCarlosId, DemoData.Room102Id, slot.Start, slot.End);
 
-			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 		}
 
 		[Fact]

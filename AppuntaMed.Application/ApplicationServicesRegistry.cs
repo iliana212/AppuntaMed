@@ -4,6 +4,7 @@ using AppuntaMed.Application.UseCases.Patients.Commands.CreatePatient;
 using AppuntaMed.Application.Utilities.Mediator;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AppuntaMed.Application
 {
@@ -12,6 +13,8 @@ namespace AppuntaMed.Application
 		public static IServiceCollection AddApplicationServices(this IServiceCollection services)
 		{
 			services.AddTransient<IMediator, Mediator>();
+
+			services.TryAddSingleton(TimeProvider.System);
 
 			services.Scan(scan =>
 				scan.FromAssembliesOf(typeof(IMediator))

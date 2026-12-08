@@ -16,6 +16,7 @@ namespace AppuntaMed.Tests.API.Middleware
 		{
 			{ new NotFoundException("missing"), 404 },
 			{ new ForbiddenException("nope"), 403 },
+			{ new ConflictException("busy"), 409 },
 			{ new ValidationExceptions("invalid"), 400 },
 			{ new BusinessRuleException("rule"), 400 },
 			{ new MediatorException("handler not found"), 500 },

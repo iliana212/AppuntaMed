@@ -13,8 +13,13 @@ namespace AppuntaMed.Tests.Integration.Infrastructure
 
 		public IReadOnlyList<AppointmentReminderDTO> Reminders => _reminders.ToList();
 
+		public volatile bool FailConfirmations;
+
 		public Task SendConfirmationAppointment(ConfirmedAppointmentDTO appointmentDTO)
 		{
+			if (FailConfirmations)
+				throw new InvalidOperationException("SMTP server is down");
+
 			_confirmations.Enqueue(appointmentDTO);
 			return Task.CompletedTask;
 		}
