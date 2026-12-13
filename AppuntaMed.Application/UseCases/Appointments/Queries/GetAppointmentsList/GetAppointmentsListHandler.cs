@@ -3,13 +3,14 @@ using AppuntaMed.Application.Interfaces.Repositories;
 using AppuntaMed.Application.Interfaces.Security;
 using AppuntaMed.Application.Security;
 using AppuntaMed.Application.Utilities.Mediator;
+using AppuntaMed.Application.Utilities.Shared;
 
 namespace AppuntaMed.Application.UseCases.Appointments.Queries.GetAppointmentsList
 {
-	public class GetAppointmentsListHandler(IAppointmentRepository repository, IDoctorRepository doctorRepo, IPatientRepository patientRepo, 
-		ICurrentUserService currentUser) : IRequestHandler<GetAppointmentsListQuery, List<AppointmentsListDTO>>
-	{		
-		public async Task<List<AppointmentsListDTO>> Handle(GetAppointmentsListQuery request)
+	public class GetAppointmentsListHandler(IAppointmentRepository repository, IDoctorRepository doctorRepo, IPatientRepository patientRepo,
+		ICurrentUserService currentUser) : IRequestHandler<GetAppointmentsListQuery, PaginationDTO<AppointmentsListDTO>>
+	{
+		public async Task<PaginationDTO<AppointmentsListDTO>> Handle(GetAppointmentsListQuery request)
 		{
 			if (currentUser.IsDoctor())
 			{
@@ -27,9 +28,14 @@ namespace AppuntaMed.Application.UseCases.Appointments.Queries.GetAppointmentsLi
 					throw new ForbiddenException("Forbidden access");
 			}
 
-			var appointments = await repository.GetFilterData(request);
-			var dto = appointments.Select(x => x.ToDTO()).ToList();
-			return dto;
+			var appointments = await repository.GetPage(request, request.Page, request.PageSize);
+			var total = await repository.CountFilterData(request);
+			
+			return new PaginationDTO<AppointmentsListDTO>
+			{
+				Items = appointments.Select(x => x.ToDTO()).ToList(),
+				Total = total
+			};
 		}
 	}
 }

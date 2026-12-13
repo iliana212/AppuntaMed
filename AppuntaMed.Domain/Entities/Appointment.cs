@@ -1,9 +1,6 @@
 ﻿using AppuntaMed.Domain.Enums;
 using AppuntaMed.Domain.Exceptions;
 using AppuntaMed.Domain.ValueObjects;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace AppuntaMed.Domain.Entities
 {
@@ -18,6 +15,8 @@ namespace AppuntaMed.Domain.Entities
 		public Patient? Patient { get; private set; }
 		public Doctor? Doctor { get; private set; }
 		public ConsultingRoom? ConsultingRoom { get; private set; }
+
+		public byte[] RowVersion { get; private set; } = null!;
 
 		private Appointment() { }
 		public Appointment(Guid patient, Guid doctor, Guid consultingRoom, TimeInterval interval, TimeProvider? timeProvider = null)

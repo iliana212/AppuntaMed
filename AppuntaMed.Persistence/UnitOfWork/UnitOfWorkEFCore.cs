@@ -36,7 +36,16 @@ namespace AppuntaMed.Persistence.UnitOfWork
 
 		public async Task Commit()
 		{
-			await context.SaveChangesAsync();
+			try
+            {
+				await context.SaveChangesAsync();
+			}
+			catch (DbUpdateConcurrencyException)
+            {
+				// Someone else changed (or deleted) the same row after this request read it.
+				// The caller rolls back; the client gets a 409 and can reload and try again.
+				throw new ConflictException("The record was modified by someone else. Reload it and try again.");
+			}
 
 			if (_transaction is not null)
 			{

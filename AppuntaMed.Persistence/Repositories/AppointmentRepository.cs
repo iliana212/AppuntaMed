@@ -1,6 +1,7 @@
 ﻿using AppuntaMed.Application.Interfaces.Repositories;
 using AppuntaMed.Application.Interfaces.Repositories.Models;
 using AppuntaMed.Domain.Entities;
+using AppuntaMed.Persistence.Utilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace AppuntaMed.Persistence.Repositories
@@ -32,9 +33,9 @@ namespace AppuntaMed.Persistence.Repositories
 		public async Task<bool> DuplicateAppointmentTime(Guid doctorId, DateTime start, DateTime end)
 		{
 			return await _context.Appointments.Where(x => x.DoctorId == doctorId
-			&& x.Status == Domain.Enums.AppointmentStatus.Scheduled
-			&& start < x.TimeInterval.End
-			&& end > x.TimeInterval.Start).AnyAsync();
+				&& x.Status == Domain.Enums.AppointmentStatus.Scheduled
+				&& start < x.TimeInterval.End
+				&& end > x.TimeInterval.Start).AnyAsync();
 		}
 
 		new public async Task<Appointment?> GetById(Guid id)
@@ -48,11 +49,35 @@ namespace AppuntaMed.Persistence.Repositories
 
 		public async Task<IEnumerable<Appointment>> GetFilterData(AppointmentsFilterDTO filterDTO)
 		{
-			var queryable = _context.Appointments
+			return await Filter(filterDTO)
 				.Include(x => x.Doctor)
 				.Include(x => x.Patient)
 				.Include(x => x.ConsultingRoom)
-				.AsQueryable();
+				.OrderBy(x => x.TimeInterval.Start)
+                .ThenBy(x => x.Id)
+                .ToListAsync();
+		}
+
+		public async Task<IEnumerable<Appointment>> GetPage(AppointmentsFilterDTO filterDTO, int page, int pageSize)
+		{
+			return await Filter(filterDTO)
+				.Include(x => x.Doctor)
+				.Include(x => x.Patient)
+				.Include(x => x.ConsultingRoom)				
+				.OrderBy(x => x.TimeInterval.Start) // Start alone is not unique: without the id, two appointments at the same time could swap pages.
+				.ThenBy(x => x.Id)
+				.Pagination(page, pageSize)
+				.ToListAsync();
+		}
+
+		public async Task<int> CountFilterData(AppointmentsFilterDTO filterDTO)
+		{
+			return await Filter(filterDTO).CountAsync();
+		}
+
+        private IQueryable<Appointment> Filter(AppointmentsFilterDTO filterDTO)
+        {
+			var queryable = _context.Appointments.AsQueryable();
 
 			if (filterDTO.ConsultingRoomId is not null)
 				queryable = queryable.Where(x => x.ConsultingRoomId == filterDTO.ConsultingRoomId);
@@ -66,10 +91,8 @@ namespace AppuntaMed.Persistence.Repositories
 			if (filterDTO.Status is not null)
 				queryable = queryable.Where(x => x.Status == filterDTO.Status);
 
-			return await queryable.Where(x => x.TimeInterval.Start >= filterDTO.Start
-				&& x.TimeInterval.End <= filterDTO.End)
-				.OrderBy(x => x.TimeInterval.Start)
-				.ToListAsync();				
+			return queryable.Where(x => x.TimeInterval.Start >= filterDTO.Start
+                && x.TimeInterval.End <= filterDTO.End);
 		}
 
 		public async Task<bool> OverlapsForConsultingRoom(Guid consultingRoomId, DateTime start, DateTime end)

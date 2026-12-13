@@ -1,4 +1,5 @@
 ﻿using AppuntaMed.Application.UseCases.Appointments.Queries.GetAppointmentsList;
+using AppuntaMed.Application.Utilities.Shared;
 using AppuntaMed.Domain.Enums;
 using AppuntaMed.Persistence.Seeding;
 using AppuntaMed.Tests.Integration.Infrastructure;
@@ -373,7 +374,7 @@ namespace AppuntaMed.Tests.Integration
 
 			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-			var appointment = Assert.Single(await ReadAs<List<AppointmentsListDTO>>(response));
+			var appointment = Assert.Single((await ReadAs<PaginationDTO<AppointmentsListDTO>>(response)).Items);
 			Assert.Equal(id, appointment.Id);
 		}
 
@@ -386,7 +387,7 @@ namespace AppuntaMed.Tests.Integration
 			var response = await ClientFor(TestUser.DrCarlos).GetAsync(
 				$"/api/appointments?doctorId={DemoData.DrCarlosId}&start={TestSlots.Query(slot.Start)}&end={TestSlots.Query(slot.End.AddMinutes(-1))}");
 
-			Assert.Empty(await ReadAs<List<AppointmentsListDTO>>(response));
+			Assert.Empty((await ReadAs<PaginationDTO<AppointmentsListDTO>>(response)).Items);
 		}
 
 		[Fact]
@@ -435,11 +436,11 @@ namespace AppuntaMed.Tests.Integration
 		public async Task List_Admin_FiltersByStatus()
 		{
 			var response = await ClientFor(TestUser.Admin).GetAsync(
-				$"/api/appointments?status=Cancelled&consultingRoomId={DemoData.Room102Id}&start=2000-01-01T00:00:00&end=2100-01-01T00:00:00");
+				$"/api/appointments?status=Cancelled&consultingRoomId={DemoData.Room102Id}&start=2000-01-01T00:00:00&end=2100-01-01T00:00:00&pageSize=100");
 
 			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-			var appointments = await ReadAs<List<AppointmentsListDTO>>(response);
+			var appointments = (await ReadAs<PaginationDTO<AppointmentsListDTO>>(response)).Items;
 			Assert.Contains(appointments, a => a.Id == DemoData.Appointment5Id);
 			Assert.All(appointments, a => Assert.Equal("Cancelled", a.Status));
 		}

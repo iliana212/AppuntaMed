@@ -15,6 +15,8 @@ namespace AppuntaMed.Persistence.Configurations
 
 			var utc = new ValueConverter<DateTime, DateTime>(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
 
+			builder.Property(x => x.RowVersion).IsRowVersion();
+
 			builder.ComplexProperty(prop => prop.TimeInterval, action =>
 			{
 				action.Property(e => e.Start).HasColumnName("Start").HasConversion(utc);

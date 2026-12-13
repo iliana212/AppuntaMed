@@ -7,6 +7,7 @@ using AppuntaMed.Application.UseCases.Appointments.Commands.NoShowAppointment;
 using AppuntaMed.Application.UseCases.Appointments.Queries.GetAppointmentDetail;
 using AppuntaMed.Application.UseCases.Appointments.Queries.GetAppointmentsList;
 using AppuntaMed.Application.Utilities.Mediator;
+using AppuntaMed.Application.Utilities.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,7 +19,7 @@ namespace AppuntaMed.API.Controllers
 	{
 		[HttpGet]
 		[Authorize(Policy = Permissions.AppointmentRead)]
-		public async Task<ActionResult<List<AppointmentsListDTO>>> Get([FromQuery] GetAppointmentsListQuery query)
+		public async Task<ActionResult<PaginationDTO<AppointmentsListDTO>>> Get([FromQuery] GetAppointmentsListQuery query)
 		{
 			var result = await mediator.Send(query);
 			return result;
