@@ -14,5 +14,8 @@ namespace AppuntaMed.Application.Interfaces.Repositories
 		/// Messages that are pending, or dead (failed too many times), are never deleted: someone has to look at them.
 		/// </summary>
 		Task<int> DeleteProcessedBefore(DateTime cutoffUtc);
+	
+		/// <summary>Counts of pending, stuck (due for longer than stuckAfter) and dead messages.</summary>
+		Task<OutboxStats> GetStats(DateTime nowUtc, TimeSpan stuckAfter);
 	}
 }

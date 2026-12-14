@@ -1,6 +1,7 @@
 ﻿using AppuntaMed.Application.Interfaces.Repositories;
 using AppuntaMed.Application.Outbox;
 using Microsoft.EntityFrameworkCore;
+using System.Collections;
 
 namespace AppuntaMed.Persistence.Repositories
 {
@@ -29,5 +30,17 @@ namespace AppuntaMed.Persistence.Repositories
 				.Take(batchSize)
 				.ToListAsync();
 		}
-    }
+
+		public async Task<OutboxStats> GetStats(DateTime nowUtc, TimeSpan stuckAfter)
+		{
+			var stuckBefore = nowUtc - stuckAfter;
+			var pending = context.OutboxMessages.Where(x => x.ProcessedAtUtc == null && x.Attempts < OutboxMessage.MaxAttempts);
+			
+			return new OutboxStats(
+				Pending: await pending.CountAsync(),
+			    Stuck: await pending.CountAsync(x => x.NextAttemptAtUtc < stuckBefore),
+			    Dead: await context.OutboxMessages.CountAsync(x => x.ProcessedAtUtc == null && x.Attempts >= OutboxMessage.MaxAttempts)
+			);
+		}
+	}
 }

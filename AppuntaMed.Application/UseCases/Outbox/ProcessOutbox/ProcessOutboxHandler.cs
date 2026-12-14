@@ -7,13 +7,14 @@ using System.Text.Json;
 
 namespace AppuntaMed.Application.UseCases.Outbox.ProcessOutbox
 {
-	public class ProcessOutboxHandler(IOutboxRepository outbox, IUnitOfWork unitOfWork, 
-		INotificationService notifications, TimeProvider timeProvider) : IRequestHandler<ProcessOutboxCommand>
+	public class ProcessOutboxHandler(IOutboxRepository outbox, IUnitOfWork unitOfWork, INotificationService notifications,
+		TimeProvider timeProvider) : IRequestHandler<ProcessOutboxCommand, ProcessOutboxResult>
 	{
 		public const int BatchSize = 20;
 
-		public async Task Handle(ProcessOutboxCommand request)
+		public async Task<ProcessOutboxResult> Handle(ProcessOutboxCommand request)
 		{
+			var result = new ProcessOutboxResult();
 			var due = await outbox.GetDue(Now(), BatchSize);
 
 			foreach (var message in due)
@@ -22,15 +23,19 @@ namespace AppuntaMed.Application.UseCases.Outbox.ProcessOutbox
 				{
 					await Deliver(message);
 					message.MarkProcessed(Now());
+					result.Delivered++;
 				}
 				catch (Exception ex)
 				{
 					message.MarkFailed(Now(), ex.Message);
+					result.Failures.Add(new OutboxFailure(message.Id, message.Type, message.Attempts, message.IsDead, ex.Message));
 				}
 
 				await unitOfWork.Commit();
             }
-        }
+
+			return result;
+		}
 
 		private Task Deliver(OutboxMessage message)
         {

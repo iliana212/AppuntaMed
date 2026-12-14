@@ -1,11 +1,14 @@
+using AppuntaMed.API.Health;
 using AppuntaMed.API.Jobs;
 using AppuntaMed.API.Middleware;
+using AppuntaMed.API.Observability;
 using AppuntaMed.API.Utilities;
 using AppuntaMed.Application;
 using AppuntaMed.Notifications;
 using AppuntaMed.Persistence;
 using AppuntaMed.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
@@ -30,7 +33,9 @@ builder.Services.AddHostedService<AppointmentReminderJob>();
 builder.Services.AddHostedService<OutboxProcessorJob>();
 
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks();
+builder.Services.AddSingleton<AppMetrics>();
+builder.Services.AddHealthChecks()
+   .AddCheck<OutboxHealthCheck>("outbox", tags: [OutboxHealthCheck.Tag]);
 
 // --- CONFIGURACIÓN DE KEYCLOAK / JWT BEARER ---
 var authority = builder.Configuration["Authentication:Authority"];
@@ -93,7 +98,9 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-app.MapHealthChecks("/health");
+// /health: is the API up (what Docker and the smoke test use). /health/outbox: are the emails getting out.
+app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = check => !check.Tags.Contains(OutboxHealthCheck.Tag) });
+app.MapHealthChecks("/health/outbox", new HealthCheckOptions { Predicate = check => check.Tags.Contains(OutboxHealthCheck.Tag) });
 
 app.Run();
 
