@@ -17,7 +17,7 @@ namespace AppuntaMed.Notifications
 
 			var body = $"""
 				Dear {appointmentDTO.Patient},
-				Your appointment with Dr {appointmentDTO.Doctor} has beed confirmed 
+				Your appointment with Dr {appointmentDTO.Doctor} has been confirmed 
 				for the date {appointmentDTO.AppoitmentDate.ToString("f", new CultureInfo("es-MX"))} 
 				 in the consulting room: {appointmentDTO.ConsultingRoom}.
 
@@ -34,7 +34,7 @@ namespace AppuntaMed.Notifications
 
 		public async Task SendReminderAppointment(AppointmentReminderDTO appointmentDTO)
 		{
-			var subject = "AppuntaMed - Appointment confirmation";
+			var subject = "AppuntaMed - Appointment reminder";
 
 			var body = $"""
 				Dear {appointmentDTO.Patient},
