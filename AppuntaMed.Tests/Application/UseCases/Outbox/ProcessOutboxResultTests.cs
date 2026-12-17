@@ -24,7 +24,7 @@ namespace AppuntaMed.Tests.Application.UseCases.Outbox
 
 		private Task<ProcessOutboxResult> Run(params OutboxMessage[] due)
 		{
-			_outbox.GetDue(Arg.Any<DateTime>(), Arg.Any<int>()).Returns(Task.FromResult<IReadOnlyList<OutboxMessage>>(due));
+			_outbox.WillClaim(due);
 			return new ProcessOutboxHandler(_outbox, Substitute.For<IUnitOfWork>(), _notifications, _clock).Handle(new ProcessOutboxCommand());
 		}
 

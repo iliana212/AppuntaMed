@@ -6,9 +6,17 @@ namespace AppuntaMed.Application.Interfaces.Repositories
 	{
 		Task Add(OutboxMessage message);
 
-		/// <summary>Messages not processed yet, not dead, and whose next attempt is due, oldest first.</summary>
-		Task<IReadOnlyList<OutboxMessage>> GetDue(DateTime nowUtc, int batchSize);
-	
+		/// <summary>
+		/// Takes the oldest message that is due (pending, not dead, next attempt arrived) and locks it until the current
+		/// transaction ends. Messages that another instance has already locked are skipped, not waited for: two instances
+		/// of the API never get the same message. Null when there is nothing (else) to take.
+		/// Call it inside a transaction (IUnitOfWork.BeginTransaction): outside one the lock is released at once.
+		/// </summary>
+		Task<OutboxMessage?> ClaimNext(DateTime nowUtc);
+
+		/// <summary>Is there anything ClaimNext could take? One cheap query that locks nothing, for the job that asks every few seconds.</summary>
+		Task<bool> HasDue(DateTime nowUtc);
+
 		/// <summary>
 		/// Deletes the messages that were delivered before the cutoff, right away (it does not wait for Commit). Returns how many.
 		/// Messages that are pending, or dead (failed too many times), are never deleted: someone has to look at them.

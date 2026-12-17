@@ -5,6 +5,7 @@ using AppuntaMed.Application.Outbox;
 using AppuntaMed.Application.UseCases.Outbox.ProcessOutbox;
 using AppuntaMed.Tests.Utilities;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using System.Text.Json;
 
 namespace AppuntaMed.Tests.Application.UseCases.Outbox
@@ -25,25 +26,23 @@ namespace AppuntaMed.Tests.Application.UseCases.Outbox
 			return new OutboxMessage(OutboxMessageTypes.AppointmentConfirmation, JsonSerializer.Serialize(dto), _clock.GetUtcNow().UtcDateTime);
 		}
 
-		private void Due(params OutboxMessage[] messages) =>
-			_outbox.GetDue(Arg.Any<DateTime>(), Arg.Any<int>()).Returns(Task.FromResult<IReadOnlyList<OutboxMessage>>(messages));
-
 		[Fact]
-		public async Task Handle_NothingDue_SendsNothing()
+		public async Task Handle_NothingToClaim_SendsNothing_AndOnlyReleasesTheTransaction()
 		{
-			Due();
+			_outbox.WillClaim();
 
 			await Handler().Handle(new ProcessOutboxCommand());
 
 			await _notifications.DidNotReceive().SendConfirmationAppointment(Arg.Any<ConfirmedAppointmentDTO>());
 			await _unitOfWork.DidNotReceive().Commit();
+			await _unitOfWork.Received(1).Rollback();
 		}
 
 		[Fact]
 		public async Task Handle_SendsTheConfirmation_AndMarksTheMessageAsProcessed()
 		{
 			var message = Confirmation("Ana López");
-			Due(message);
+			_outbox.WillClaim(message);
 
 			await Handler().Handle(new ProcessOutboxCommand());
 
@@ -54,10 +53,52 @@ namespace AppuntaMed.Tests.Application.UseCases.Outbox
 		}
 
 		[Fact]
+		public async Task Handle_ClaimsInsideATransaction_AndCommitsAfterSending()
+		{
+			_outbox.WillClaim(Confirmation("Ana López"));
+
+			await Handler().Handle(new ProcessOutboxCommand());
+
+			// The row is locked from the claim until the commit: the email is sent while holding it.
+			Received.InOrder(() =>
+			{
+				_unitOfWork.BeginTransaction();
+				_outbox.ClaimNext(Arg.Any<DateTime>());
+				_notifications.SendConfirmationAppointment(Arg.Any<ConfirmedAppointmentDTO>());
+				_unitOfWork.Commit();
+
+				_unitOfWork.BeginTransaction();
+				_outbox.ClaimNext(Arg.Any<DateTime>());
+			});
+		}
+
+		[Fact]
+		public async Task Handle_EachMessageIsClaimedInItsOwnTransaction()
+		{
+			_outbox.WillClaim(Confirmation("A"), Confirmation("B"));
+
+			await Handler().Handle(new ProcessOutboxCommand());
+
+			await _unitOfWork.Received(3).BeginTransaction(); // A, B, and the attempt that finds nothing
+			await _unitOfWork.Received(2).Commit();
+			await _unitOfWork.Received(1).Rollback();
+		}
+
+		[Fact]
+		public async Task Handle_ClaimsWithTheClockOfTheApplication()
+		{
+			_outbox.WillClaim();
+
+			await Handler().Handle(new ProcessOutboxCommand());
+
+			await _outbox.Received(1).ClaimNext(_clock.GetUtcNow().UtcDateTime);
+		}
+
+		[Fact]
 		public async Task Handle_TheEmailFails_KeepsTheMessageForALaterRetry_AndDoesNotThrow()
 		{
 			var message = Confirmation("Ana López");
-			Due(message);
+			_outbox.WillClaim(message);
 			_notifications.SendConfirmationAppointment(Arg.Any<ConfirmedAppointmentDTO>())
 				.Returns(Task.FromException(new InvalidOperationException("SMTP down")));
 
@@ -75,7 +116,7 @@ namespace AppuntaMed.Tests.Application.UseCases.Outbox
 		{
 			var failing = Confirmation("Fails");
 			var working = Confirmation("Works");
-			Due(failing, working);
+			_outbox.WillClaim(failing, working);
 			_notifications.SendConfirmationAppointment(Arg.Is<ConfirmedAppointmentDTO>(d => d.Patient == "Fails"))
 				.Returns(Task.FromException(new InvalidOperationException("SMTP down")));
 
@@ -90,7 +131,7 @@ namespace AppuntaMed.Tests.Application.UseCases.Outbox
 		public async Task Handle_UnknownMessageType_IsMarkedAsFailed()
 		{
 			var message = new OutboxMessage("SomethingElse", "{}", _clock.GetUtcNow().UtcDateTime);
-			Due(message);
+			_outbox.WillClaim(message);
 
 			await Handler().Handle(new ProcessOutboxCommand());
 
@@ -99,13 +140,36 @@ namespace AppuntaMed.Tests.Application.UseCases.Outbox
 		}
 
 		[Fact]
-		public async Task Handle_AskForAtMostOneBatch_OfDueMessages()
+		public async Task Handle_StopsAtTheBatchSize_EvenIfThereIsMore()
 		{
-			Due();
+			_outbox.ClaimNext(Arg.Any<DateTime>()).Returns(_ => Task.FromResult<OutboxMessage?>(Confirmation("Endless")));
 
-			await Handler().Handle(new ProcessOutboxCommand());
+			var result = await Handler().Handle(new ProcessOutboxCommand());
 
-			await _outbox.Received(1).GetDue(_clock.GetUtcNow().UtcDateTime, ProcessOutboxHandler.BatchSize);
+			Assert.Equal(ProcessOutboxHandler.BatchSize, result.Delivered);
+			await _outbox.Received(ProcessOutboxHandler.BatchSize).ClaimNext(Arg.Any<DateTime>());
+		}
+
+		[Fact]
+		public async Task Handle_IfTheCommitFails_RollsBack_AndTheErrorIsNotHidden()
+		{
+			_outbox.WillClaim(Confirmation("Ana López"));
+			_unitOfWork.Commit().Throws(new InvalidOperationException("database is down"));
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => Handler().Handle(new ProcessOutboxCommand()));
+			await _unitOfWork.Received(1).Rollback(); // the lock on the row is released: another turn can try again
+		}
+
+		[Fact]
+		public async Task Handle_IfClaimingFails_RollsBack_AndTheErrorIsNotHidden()
+		{
+			_outbox.ClaimNext(Arg.Any<DateTime>()).Throws(new InvalidOperationException("database is down"));
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => Handler().Handle(new ProcessOutboxCommand()));
+
+			await _unitOfWork.Received(1).Rollback();
+			await _notifications.DidNotReceive().SendConfirmationAppointment(Arg.Any<ConfirmedAppointmentDTO>());
+
 		}
 	}
 }

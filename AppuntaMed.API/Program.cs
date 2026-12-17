@@ -34,6 +34,8 @@ builder.Services.AddHostedService<OutboxProcessorJob>();
 
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<AppMetrics>();
+builder.Services.AddScoped<OutboxPoller>();
+builder.AddAppTelemetry();
 builder.Services.AddHealthChecks()
    .AddCheck<OutboxHealthCheck>("outbox", tags: [OutboxHealthCheck.Tag]);
 

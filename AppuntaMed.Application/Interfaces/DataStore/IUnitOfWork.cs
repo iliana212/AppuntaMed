@@ -10,6 +10,12 @@
 		/// </summary>
 		Task BeginExclusive(IEnumerable<string> resourceKeys);
 
+		/// <summary>
+		/// Starts a plain transaction (no application locks) that lasts until Commit or Rollback. For work that locks
+		/// the rows it reads itself, like claiming an outbox message.
+		/// </summary>
+		Task BeginTransaction();
+
 		Task Commit();
 		Task Rollback();
 	}

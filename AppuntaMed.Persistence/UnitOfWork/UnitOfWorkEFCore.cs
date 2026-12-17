@@ -1,9 +1,11 @@
 ﻿using AppuntaMed.Application.Exceptions;
 using AppuntaMed.Application.Interfaces.DataStore;
+using AppuntaMed.Application.Telemetry;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Data;
+using System.Diagnostics;
 
 namespace AppuntaMed.Persistence.UnitOfWork
 {
@@ -18,21 +20,40 @@ namespace AppuntaMed.Persistence.UnitOfWork
 			if (_transaction is not null)
 				throw new InvalidOperationException("A transaction is already in progress");
 
+			// How long this request waited for its locks: the part of a booking that grows when there is contention.
+			using var activity = AppTelemetry.Source.StartActivity("appuntamed.locks.acquire");
+			
+			// Always in the same (alphabetical) order: two requests that need the same resources
+			// can not end up waiting for each other (deadlock).
+			var keys = resourceKeys.Distinct().Order(StringComparer.Ordinal).ToList();
+			activity?.SetTag("locks.count", keys.Count);
+
 			_transaction = await context.Database.BeginTransactionAsync();
 
 			try
 			{
 				// Always in the same (alphabetical) order: two requests that need the same resources
 				// can not end up waiting for each other (deadlock).
-				foreach (var key in resourceKeys.Distinct().Order(StringComparer.Ordinal))
+				foreach (var key in keys)
 					await AcquireLock(key);
 			}
-			catch (Exception)
+			catch (Exception ex)
 			{
+				activity?.SetStatus(ActivityStatusCode.Error);
+				activity?.SetTag("locks.timeout", ex is ConflictException);
+
 				await Rollback();
 				throw;
 			}
         }
+
+		public async Task BeginTransaction()
+		{
+			if (_transaction is not null)
+				throw new InvalidOperationException("A transaction is already in progress");
+			
+			_transaction = await context.Database.BeginTransactionAsync();
+		}
 
 		public async Task Commit()
 		{

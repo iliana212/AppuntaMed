@@ -5,6 +5,7 @@ using AppuntaMed.Application.Interfaces.Repositories;
 using AppuntaMed.Application.Interfaces.Security;
 using AppuntaMed.Application.Outbox;
 using AppuntaMed.Application.Security;
+using AppuntaMed.Application.Telemetry;
 using AppuntaMed.Application.Utilities.Mediator;
 using AppuntaMed.Domain.Entities;
 using AppuntaMed.Domain.ValueObjects;
@@ -22,6 +23,10 @@ namespace AppuntaMed.Application.UseCases.Appointments.Commands.CreateAppointmen
 
 		public async Task<Guid> Handle(CreateAppointmentCommand request)
 		{
+			using var activity = AppTelemetry.Source.StartActivity("appuntamed.appointments.create");
+			activity?.SetTag("doctor.id", request.DoctorId);
+			activity?.SetTag("idempotency.key_sent", request.IdempotencyKey is not null);
+
 			await currentUser.EnsureActsAsPatient(request.PatientId, patientRepo);
 
 			var patient = await patientRepo.GetById(request.PatientId)
@@ -70,6 +75,7 @@ namespace AppuntaMed.Application.UseCases.Appointments.Commands.CreateAppointmen
 						
 						// A retry: nothing to save. Rolling back only releases the locks.
 						await unitOfWork.Rollback();
+						activity?.SetTag("idempotency.replay", true);
 						return previous.ResourceId;
 					}
 				}
@@ -103,6 +109,8 @@ namespace AppuntaMed.Application.UseCases.Appointments.Commands.CreateAppointmen
 				await unitOfWork.Rollback();
 				throw;
 			}
+
+			activity?.SetTag("appointment.id", appointment.Id);
 
 			return appointment.Id;
 		}
