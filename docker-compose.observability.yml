@@ -10,7 +10,7 @@
 services:
 
   aspire-dashboard:
-    image: mcr.microsoft.com/dotnet/aspire-dashboard:9.0
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
     container_name: appuntamed_dashboard
     environment:
       # Local demo: no login. That is why the ports are published only on 127.0.0.1.
